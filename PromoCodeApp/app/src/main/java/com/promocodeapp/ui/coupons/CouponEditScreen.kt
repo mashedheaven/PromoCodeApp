@@ -1,5 +1,30 @@
 package com.promocodeapp.ui.coupons
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material3.Button
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.sp
+import com.promocodeapp.ui.components.IconTile
+import com.promocodeapp.ui.theme.Brand
+import com.promocodeapp.ui.theme.CodeFamily
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -19,7 +44,6 @@ import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.filled.QrCodeScanner
-import androidx.compose.material3.AssistChip
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -242,7 +266,12 @@ fun CouponEditScreen(
             TopAppBar(
                 title = { Text(if (viewModel.isNew) "New coupon" else "Edit coupon") },
                 navigationIcon = { IconButton(onClick = onDone) { Icon(Icons.Default.Close, "Discard") } },
-                actions = { TextButton(onClick = { viewModel.save(onDone) }) { Text("Save") } },
+                actions = {
+                    Button(onClick = { viewModel.save(onDone) }, modifier = Modifier.padding(end = 8.dp)) {
+                        Text("Save", fontWeight = FontWeight.SemiBold)
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = Brand.Ground, scrolledContainerColor = Brand.Ground),
             )
         },
         snackbarHost = { SnackbarHost(snackbar) },
@@ -251,6 +280,14 @@ fun CouponEditScreen(
             Modifier.fillMaxSize().padding(padding).imePadding().verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            val scan = {
+                scanBarcode(
+                    context,
+                    onResult = { it?.let(viewModel::onScanned) },
+                    onError = { message -> scope.launch { snackbar.showSnackbar(message) } },
+                )
+            }
+            ScanCard(scanned = form.barcode != null && form.barcode == form.code.trim(), onClick = scan)
             OutlinedTextField(
                 value = form.merchant,
                 onValueChange = { v -> viewModel.edit { it.copy(merchant = v, merchantError = null) } },
@@ -265,29 +302,15 @@ fun CouponEditScreen(
                 value = form.code,
                 onValueChange = { v -> viewModel.edit { it.copy(code = v) } },
                 label = { Text("Promo code") },
-                supportingText = { Text(if (form.barcode != null && form.barcode == form.code.trim()) "Scanned barcode saved" else "Type it, or scan a barcode or QR code") },
-                trailingIcon = {
-                    IconButton(onClick = {
-                        scanBarcode(
-                            context,
-                            onResult = { it?.let(viewModel::onScanned) },
-                            onError = { message -> scope.launch { snackbar.showSnackbar(message) } },
-                        )
-                    }) { Icon(Icons.Default.QrCodeScanner, "Scan barcode") }
-                },
+                trailingIcon = { IconButton(onClick = scan) { Icon(Icons.Default.QrCodeScanner, "Scan barcode") } },
+                textStyle = LocalTextStyle.current.copy(fontFamily = CodeFamily, fontWeight = FontWeight.Bold, letterSpacing = 0.06.em),
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, autoCorrectEnabled = false),
                 modifier = Modifier.fillMaxWidth(),
             )
+            Text("Discount", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 4.dp))
+            DiscountKindPicker(form.kind) { k -> viewModel.edit { it.copy(kind = k, valueError = null) } }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                DropdownField(
-                    label = "Discount",
-                    value = form.kind,
-                    options = DiscountKind.entries,
-                    optionLabel = { it.label },
-                    onSelect = { k -> viewModel.edit { it.copy(kind = k, valueError = null) } },
-                    modifier = Modifier.weight(1.4f),
-                )
                 if (form.needsValue) {
                     OutlinedTextField(
                         value = form.value,
@@ -300,7 +323,18 @@ fun CouponEditScreen(
                         modifier = Modifier.weight(1f),
                     )
                 }
+                OutlinedTextField(
+                    value = form.minPurchase,
+                    onValueChange = { v -> viewModel.edit { it.copy(minPurchase = v, minPurchaseError = null) } },
+                    label = { Text("Min. spend") },
+                    placeholder = { Text("Optional") },
+                    isError = form.minPurchaseError != null,
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    modifier = Modifier.weight(1f),
+                )
             }
+            form.minPurchaseError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
             form.valueError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
 
             DateField(
@@ -308,16 +342,6 @@ fun CouponEditScreen(
                 date = form.expiresOn,
                 onDateChange = { d -> viewModel.edit { it.copy(expiresOn = d) } },
                 placeholder = "No expiry date",
-                modifier = Modifier.fillMaxWidth(),
-            )
-            OutlinedTextField(
-                value = form.minPurchase,
-                onValueChange = { v -> viewModel.edit { it.copy(minPurchase = v, minPurchaseError = null) } },
-                label = { Text("Minimum purchase (optional)") },
-                isError = form.minPurchaseError != null,
-                supportingText = form.minPurchaseError?.let { { Text(it) } },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 modifier = Modifier.fillMaxWidth(),
             )
             DropdownField(
@@ -329,7 +353,7 @@ fun CouponEditScreen(
                 modifier = Modifier.fillMaxWidth(),
             )
 
-            Text("Where can you use it?", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
+            Text("Where can you use it?", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp))
             Text(
                 "You'll get a notification when you're near one of these places.",
                 style = MaterialTheme.typography.bodySmall,
@@ -345,11 +369,10 @@ fun CouponEditScreen(
                         trailingIcon = { Icon(Icons.Default.Clear, "Remove ${place.name}", Modifier.size(18.dp)) },
                     )
                 }
-                AssistChip(
-                    onClick = { pickingPlaces = true },
-                    label = { Text("Add place") },
-                    leadingIcon = { Icon(Icons.Default.Add, null, Modifier.size(18.dp)) },
-                )
+                TextButton(onClick = { pickingPlaces = true }) {
+                    Icon(Icons.Default.Add, null, Modifier.size(18.dp))
+                    Text("Add place", Modifier.padding(start = 4.dp), fontWeight = FontWeight.SemiBold)
+                }
             }
 
             OutlinedTextField(
@@ -371,5 +394,73 @@ fun CouponEditScreen(
             onCreateNew = { pickingPlaces = false; onCreatePlace(form.merchant.trim()) },
             onDismiss = { pickingPlaces = false },
         )
+    }
+}
+
+/** The big dashed "scan it" target at the top of the form. */
+@Composable
+private fun ScanCard(scanned: Boolean, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(18.dp)
+    Row(
+        Modifier.fillMaxWidth().clip(shape).background(Color.White)
+            .drawBehind {
+                drawRoundRect(
+                    Brand.VioletDash, cornerRadius = CornerRadius(18.dp.toPx()),
+                    style = Stroke(width = 1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 5.dp.toPx()))),
+                )
+            }
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        IconTile(if (scanned) Icons.Default.Check else Icons.Default.QrCodeScanner, Brand.VioletSoft, Brand.VioletDeep, size = 44.dp)
+        Column(Modifier.weight(1f)) {
+            Text(if (scanned) "Barcode scanned" else "Scan barcode or QR code", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+            Text(
+                if (scanned) "The till can scan it from your phone" else "No camera permission needed",
+                fontSize = 13.sp,
+                color = Brand.Muted,
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun DiscountKindPicker(selected: DiscountKind, onSelect: (DiscountKind) -> Unit) {
+    val currency = remember {
+        runCatching { java.util.Currency.getInstance(Money.defaultCurrencyCode()).symbol }.getOrDefault("$")
+    }
+    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+        DiscountKind.entries.forEachIndexed { i, kind ->
+            SegmentedButton(
+                selected = kind == selected,
+                onClick = { onSelect(kind) },
+                shape = SegmentedButtonDefaults.itemShape(i, DiscountKind.entries.size),
+                colors = SegmentedButtonDefaults.colors(
+                    activeContainerColor = Brand.VioletSoft,
+                    activeContentColor = Brand.VioletDeep,
+                    activeBorderColor = Brand.Field,
+                    inactiveContainerColor = Color.Transparent,
+                    inactiveContentColor = Color(0xFF3F3A52),
+                    inactiveBorderColor = Brand.Field,
+                ),
+                icon = {},
+                label = {
+                    Text(
+                        when (kind) {
+                            DiscountKind.PERCENT -> "%"
+                            DiscountKind.AMOUNT -> currency
+                            DiscountKind.BOGO -> "1+1"
+                            DiscountKind.FREE_SHIPPING -> "Free ship"
+                        },
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                    )
+                },
+                modifier = Modifier.semantics { contentDescription = kind.label },
+            )
+        }
     }
 }

@@ -10,6 +10,18 @@ import android.text.format.DateUtils
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Cloud
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
+import com.promocodeapp.ui.components.CardSection
+import com.promocodeapp.ui.components.IconTile
+import com.promocodeapp.ui.components.ScreenHeader
+import com.promocodeapp.ui.components.SectionLabel
+import com.promocodeapp.ui.components.rowDivider
+import com.promocodeapp.ui.theme.Brand
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -184,69 +196,87 @@ fun SettingsScreen(onOpenAccount: () -> Unit, viewModel: SettingsViewModel = hil
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val session by viewModel.session.collectAsStateWithLifecycle()
 
-    Scaffold(topBar = { TopAppBar(title = { Text("Settings") }) }) { padding ->
+    Scaffold { padding ->
         Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState())) {
-            AlertSetupCard(enabled = settings.nearbyAlerts, onChanged = viewModel::onPermissionsChanged)
+            ScreenHeader("Settings", session?.email?.let { "Signed in as $it" })
+            Column(
+                Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(18.dp),
+            ) {
+                AlertSetupCard(enabled = settings.nearbyAlerts, onChanged = viewModel::onPermissionsChanged)
 
-            SectionTitle("Notifications")
-            SwitchRow("Nearby alerts", "When you arrive somewhere you have a coupon or membership", settings.nearbyAlerts) { on ->
-                viewModel.update { it.copy(nearbyAlerts = on) }
-            }
-            SwitchRow("Expiry reminders", "Before a coupon runs out", settings.expiryReminders) { on ->
-                viewModel.update { it.copy(expiryReminders = on) }
-            }
-            if (settings.expiryReminders) {
-                DropdownField(
-                    label = "Remind me",
-                    value = settings.expiryLeadDays,
-                    options = listOf(0, 1, 2, 3, 7),
-                    optionLabel = { if (it == 0) "On the last day" else if (it == 1) "1 day before" else "$it days before" },
-                    onSelect = { d -> viewModel.update { it.copy(expiryLeadDays = d) } },
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-                )
-            }
-            SwitchRow("Membership reminders", "Before a membership renews", settings.membershipReminders) { on ->
-                viewModel.update { it.copy(membershipReminders = on) }
-            }
+                Group("Nearby alerts") {
+                    SwitchRow("Alert me at saved places", "When you arrive somewhere you have a coupon or membership", settings.nearbyAlerts) { on ->
+                        viewModel.update { it.copy(nearbyAlerts = on) }
+                    }
+                    DropdownField(
+                        label = "Default alert radius",
+                        value = settings.defaultRadiusMeters,
+                        options = listOf(100, 150, 200, 300, 500, 1000),
+                        optionLabel = { "$it m" },
+                        onSelect = { r -> viewModel.update { it.copy(defaultRadiusMeters = r) } },
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                    )
+                }
 
-            SectionTitle("Coupons")
-            SwitchRow("Archive expired coupons", "A week after they expire", settings.autoArchiveExpired) { on ->
-                viewModel.update { it.copy(autoArchiveExpired = on) }
-            }
-            DropdownField(
-                label = "Default alert radius",
-                value = settings.defaultRadiusMeters,
-                options = listOf(100, 150, 200, 300, 500, 1000),
-                optionLabel = { "$it m" },
-                onSelect = { r -> viewModel.update { it.copy(defaultRadiusMeters = r) } },
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-            )
+                Group("Reminders") {
+                    SwitchRow("Coupons about to expire", "Once per coupon", settings.expiryReminders, divider = !settings.expiryReminders) { on ->
+                        viewModel.update { it.copy(expiryReminders = on) }
+                    }
+                    if (settings.expiryReminders) {
+                        DropdownField(
+                            label = "Remind me",
+                            value = settings.expiryLeadDays,
+                            options = listOf(0, 1, 2, 3, 7),
+                            optionLabel = { if (it == 0) "On the last day" else if (it == 1) "1 day before" else "$it days before" },
+                            onSelect = { d -> viewModel.update { it.copy(expiryLeadDays = d) } },
+                            modifier = Modifier.fillMaxWidth().rowDivider().padding(bottom = 12.dp),
+                        )
+                    }
+                    SwitchRow("Membership renewals", "Before you're charged", settings.membershipReminders) { on ->
+                        viewModel.update { it.copy(membershipReminders = on) }
+                    }
+                    SwitchRow("Archive expired coupons", "A week after they expire", settings.autoArchiveExpired, divider = false) { on ->
+                        viewModel.update { it.copy(autoArchiveExpired = on) }
+                    }
+                }
 
-            SectionTitle("Backup & sync")
-            if (viewModel.syncAvailable) {
-                Row(
-                    Modifier.fillMaxWidth().clickable(onClick = onOpenAccount).padding(horizontal = 16.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(session?.email ?: "Sign in", style = MaterialTheme.typography.bodyLarge)
+                Group("Backup and sync") {
+                    if (viewModel.syncAvailable) {
+                        Row(
+                            Modifier.fillMaxWidth().clickable(onClick = onOpenAccount).padding(vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            IconTile(Icons.Default.Cloud, Brand.VioletSoft, Brand.VioletDeep, size = 44.dp)
+                            Column(Modifier.weight(1f).padding(start = 14.dp)) {
+                                Text(session?.email ?: "Sign in", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    if (session != null) "Syncing across your devices" else "Back up your coupons and use them on other devices",
+                                    fontSize = 13.sp,
+                                    color = Brand.Muted,
+                                )
+                            }
+                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = Brand.Muted)
+                        }
+                    } else {
                         Text(
-                            if (session != null) "Syncing across your devices" else "Back up your coupons and use them on other devices",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            "Your data is stored on this device and included in Android's device backup. Cloud sync isn't set up in this build.",
+                            Modifier.padding(vertical = 14.dp),
+                            fontSize = 14.sp,
+                            color = Brand.Muted,
                         )
                     }
                 }
-            } else {
-                Text(
-                    "Your data is stored on this device and included in Android's device backup. Cloud sync isn't set up in this build.",
-                    Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
             }
-            Spacer(Modifier.size(24.dp))
         }
+    }
+}
+
+@Composable
+private fun Group(title: String, content: @Composable ColumnScope.() -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SectionLabel(title)
+        CardSection(content = content)
     }
 }
 
@@ -283,9 +313,9 @@ private fun AlertSetupCard(enabled: Boolean, onChanged: () -> Unit) {
 
     val status = LocalStatusColors.current
     Surface(
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        shape = RoundedCornerShape(16.dp),
-        modifier = Modifier.fillMaxWidth().padding(16.dp),
+        color = Color.White,
+        shape = RoundedCornerShape(20.dp),
+        modifier = Modifier.fillMaxWidth(),
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -348,25 +378,14 @@ private fun openAppSettings(context: Context, notifications: Boolean = false) {
 }
 
 @Composable
-private fun SectionTitle(text: String) {
-    HorizontalDivider()
-    Text(
-        text,
-        Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 4.dp),
-        style = MaterialTheme.typography.titleSmall,
-        color = MaterialTheme.colorScheme.primary,
-    )
-}
-
-@Composable
-private fun SwitchRow(title: String, subtitle: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+private fun SwitchRow(title: String, subtitle: String, checked: Boolean, divider: Boolean = true, onChange: (Boolean) -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clickable { onChange(!checked) }.padding(horizontal = 16.dp, vertical = 10.dp),
+        Modifier.fillMaxWidth().rowDivider(divider).clickable { onChange(!checked) }.padding(vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge)
-            Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+            Text(subtitle, fontSize = 13.sp, color = Brand.Muted)
         }
         Spacer(Modifier.width(16.dp))
         Switch(checked = checked, onCheckedChange = null)
