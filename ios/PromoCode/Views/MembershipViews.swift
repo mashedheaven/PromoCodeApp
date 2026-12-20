@@ -18,23 +18,31 @@ struct MembershipListView: View {
         NavigationStack {
             List {
                 if !yearly.isEmpty {
-                    Section {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("You spend per year").font(.subheadline).foregroundStyle(.secondary)
-                            Text(yearly.sorted { $0.key < $1.key }.map { Money.format($0.value, currency: $0.key) }.joined(separator: " + "))
-                                .font(.title2.bold())
-                        }
-                    }
+                    Text(summary(yearly: yearly, all: all, today: today))
+                        .font(.subheadline)
+                        .foregroundStyle(Brand.muted)
+                        .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 4, trailing: 20))
+                        .listRowSeparator(.hidden)
+                        .listRowBackground(Color.clear)
                 }
-                ForEach(all) { m in
-                    Button { editing = MembershipTarget(id: m.id) } label: { MembershipRowView(membership: m, today: today) }
-                        .tint(.primary)
+                ForEach(Array(all.enumerated()), id: \.element.id) { index, m in
+                    Button { editing = MembershipTarget(id: m.id) } label: {
+                        // The card you'll need next is the one with the barcode out.
+                        MembershipCardView(membership: m, today: today, showsBarcode: index == 0 && m.isActive)
+                    }
+                    .buttonStyle(.plain)
+                    .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
+                    .listRowSeparator(.hidden)
+                    .listRowBackground(Color.clear)
                 }
             }
+            .listStyle(.plain)
+            .scrollContentBackground(.hidden)
+            .background(Brand.ground)
             .readableContentWidth()
             .overlay {
                 if all.isEmpty {
-                    EmptyStateView(systemImage: "person.text.rectangle", title: "No memberships yet",
+                    EmptyStateView(systemImage: "creditcard", title: "No memberships yet",
                                    message: "Track gym memberships, subscriptions and loyalty cards, and get reminded before they renew.")
                 }
             }
@@ -42,6 +50,8 @@ struct MembershipListView: View {
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
                     Button { editing = MembershipTarget(id: nil) } label: { Label("Add membership", systemImage: "plus") }
+                        .buttonStyle(.borderedProminent)
+                        .buttonBorderShape(.circle)
                 }
             }
             .sheet(item: $editing) { MembershipEditView(membershipId: $0.id) }
@@ -54,48 +64,83 @@ struct MembershipListView: View {
             }
         }
     }
+
+    /// "S$1,319.76 a year · next renewal 2 Jan"
+    private func summary(yearly: [String: Double], all: [Membership], today: Day) -> String {
+        let total = yearly.sorted { $0.key < $1.key }.map { Money.format($0.value, currency: $0.key) }.joined(separator: " + ")
+        let next = all.filter(\.isActive).compactMap { $0.nextRenewal(today) }.min { $0.epochDay < $1.epochDay }
+        guard let next else { return "\(total) a year" }
+        return "\(total) a year · next renewal \(next.noonDate.formatted(.dateTime.day().month(.abbreviated)))"
+    }
 }
 
 struct MembershipTarget: Identifiable, Hashable { let id: String? }
 
-private struct MembershipRowView: View {
+extension MembershipType {
+    var cardColor: Color {
+        switch self {
+        case .GYM: return Brand.ink
+        case .SUBSCRIPTION: return Color(hex: 0x0F6E68)
+        case .LOYALTY: return Color(hex: 0x8A5300)
+        case .CLUB: return Brand.violet
+        case .OTHER: return Brand.muted
+        }
+    }
+}
+
+/// A membership as a wallet card in its type's colour.
+private struct MembershipCardView: View {
     let membership: Membership
     let today: Day
+    var showsBarcode = false
 
     var body: some View {
         let m = membership
-        VStack(alignment: .leading, spacing: 4) {
-            HStack {
-                Text(m.organization).font(.headline).foregroundStyle(.primary)
-                Spacer()
-                Text(m.type.label).font(.caption).foregroundStyle(.secondary)
-            }
-            if !m.memberNumber.isEmpty {
-                Text("No. \(m.memberNumber)").font(.subheadline.monospaced()).foregroundStyle(.secondary)
-            }
-            HStack(spacing: 6) {
-                if !m.isActive {
-                    Text("Inactive").foregroundStyle(.secondary)
-                } else if let next = m.nextRenewal(today) {
-                    let expiry = Expiry.of(next, today: today)
-                    Text(renewalText(expiry, next)).foregroundStyle(expiry.color)
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .top) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(m.organization).font(.display(20)).lineLimit(1)
+                    Text(details).font(.footnote).foregroundStyle(.white.opacity(0.78)).lineLimit(1)
                 }
-                if let fee = m.fee, fee > 0, m.billingCycle != .NONE {
-                    Text("\(Money.format(fee, currency: m.currency)) \(m.billingCycle.label.lowercased())").foregroundStyle(.secondary)
-                }
+                Spacer(minLength: 8)
+                Text(status)
+                    .font(.caption.weight(.semibold))
+                    .padding(.horizontal, 10).padding(.vertical, 4)
+                    .glassSurface(in: Capsule(), tint: Color.white.opacity(0.16))
             }
-            .font(.caption.weight(.medium))
+            if showsBarcode && !m.memberNumber.isEmpty {
+                VStack(spacing: 4) {
+                    BarcodeView(content: m.memberNumber, format: .CODE_128)
+                    Text(m.memberNumber).font(.code(15)).tracking(1.5).foregroundStyle(Brand.ink).padding(.bottom, 10)
+                }
+                .background(Color.white, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            } else if !m.memberNumber.isEmpty {
+                Text("No. \(m.memberNumber)").font(.code(14)).foregroundStyle(.white.opacity(0.85))
+            }
         }
+        .foregroundStyle(.white)
+        .padding(18)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(m.isActive ? m.type.cardColor : Brand.muted.opacity(0.7), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
         .accessibilityElement(children: .combine)
     }
 
-    private func renewalText(_ expiry: Expiry, _ next: Day) -> String {
-        switch expiry {
+    private var details: String {
+        var parts = [membership.type.label]
+        if let fee = membership.fee, fee > 0, membership.billingCycle != .NONE {
+            parts.append("\(Money.format(fee, currency: membership.currency)) \(membership.billingCycle.label.lowercased())")
+        }
+        return parts.joined(separator: " · ")
+    }
+
+    private var status: String {
+        guard membership.isActive else { return "Inactive" }
+        guard let next = membership.nextRenewal(today) else { return (membership.fee ?? 0) > 0 ? "Active" : "Free" }
+        switch Expiry.of(next, today: today) {
         case .expired: return "Ended \(next.mediumText)"
         case .today: return "Renews today"
         case .inDays(1): return "Renews tomorrow"
-        case .inDays(let d): return "Renews in \(d) days"
-        case .never: return ""
+        default: return "Renews \(next.noonDate.formatted(.dateTime.day().month(.abbreviated)))"
         }
     }
 }

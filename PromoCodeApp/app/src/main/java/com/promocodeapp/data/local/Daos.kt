@@ -138,6 +138,10 @@ interface PlaceAlertStateDao {
     @Upsert
     suspend fun upsert(state: PlaceAlertStateEntity)
 
+    /** Places the device entered and hasn't left, ignoring entries older than [since]. */
+    @Query("SELECT placeId FROM place_alert_state WHERE inside = 1 AND updatedAt >= :since")
+    fun observeInside(since: Long): Flow<List<String>>
+
     @Query("DELETE FROM place_alert_state WHERE placeId NOT IN (SELECT id FROM places WHERE deletedAt IS NULL)")
     suspend fun deleteOrphans()
 

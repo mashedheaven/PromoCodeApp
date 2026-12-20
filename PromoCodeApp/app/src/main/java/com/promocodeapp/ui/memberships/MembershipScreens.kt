@@ -1,6 +1,29 @@
 package com.promocodeapp.ui.memberships
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.height
+import androidx.compose.material.icons.filled.CreditCard
+import androidx.compose.material3.Button
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.sp
+import com.promocodeapp.core.model.BarcodeFormat
+import com.promocodeapp.ui.components.BarcodeImage
+import com.promocodeapp.ui.components.ChipTone
+import com.promocodeapp.ui.components.IconTile
+import com.promocodeapp.ui.components.ScreenHeader
+import com.promocodeapp.ui.components.StatusChip
+import com.promocodeapp.ui.components.SunFab
+import com.promocodeapp.ui.theme.Brand
+import com.promocodeapp.ui.theme.CodeFamily
+import java.time.format.DateTimeFormatter
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -27,10 +50,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material3.AssistChip
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.InputChip
@@ -115,7 +135,6 @@ class MembershipListViewModel @Inject constructor(memberships: MembershipReposit
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MembershipListScreen(
     onOpen: (String) -> Unit,
@@ -123,87 +142,140 @@ fun MembershipListScreen(
     viewModel: MembershipListViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    Scaffold(
-        topBar = { TopAppBar(title = { Text("Memberships") }) },
-        floatingActionButton = {
-            ExtendedFloatingActionButton(onClick = onAdd, icon = { Icon(Icons.Default.Add, null) }, text = { Text("Add membership") })
-        },
-    ) { padding ->
+    Scaffold(floatingActionButton = { SunFab("Add membership", onAdd) }) { padding ->
         val s = state ?: return@Scaffold
-        if (s.memberships.isEmpty()) {
-            EmptyState(
-                Icons.Default.CardMembership, "No memberships yet",
-                "Track gym memberships, subscriptions and loyalty cards, and get reminded before they renew.",
-                Modifier.padding(padding),
-            )
-            return@Scaffold
-        }
-        LazyColumn(
-            Modifier.fillMaxSize().padding(padding),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            if (s.annualCosts.isNotEmpty()) {
-                item {
-                    Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
-                        Column(Modifier.padding(16.dp)) {
-                            Text("You spend per year", style = MaterialTheme.typography.labelLarge)
-                            Text(
-                                s.annualCosts.entries.joinToString(" + ") { Money.format(it.value, it.key) },
-                                style = MaterialTheme.typography.headlineSmall,
-                                fontWeight = FontWeight.Bold,
-                            )
-                        }
-                    }
-                }
+        Column(Modifier.fillMaxSize().padding(padding)) {
+            val active = s.memberships.count { it.isActive }
+            ScreenHeader("Memberships", if (s.memberships.isEmpty()) null else "$active active")
+            if (s.memberships.isEmpty()) {
+                EmptyState(
+                    Icons.Default.CardMembership, "No memberships yet",
+                    "Track gym memberships, subscriptions and loyalty cards, and get reminded before they renew.",
+                )
+                return@Column
             }
-            items(s.memberships, key = { it.id }) { m -> MembershipCard(m, s.today) { onOpen(m.id) } }
+            LazyColumn(
+                Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 96.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                if (s.annualCosts.isNotEmpty()) item { YearlySpendCard(s) }
+                items(s.memberships, key = { it.id }) { m -> MembershipCard(m, s.today) { onOpen(m.id) } }
+            }
         }
     }
 }
 
+private val SpendColors = listOf(Brand.Sun, Color(0xFF9EE3DC), Color(0xFFFFB4A8), Color.White)
+
+/** Violet summary of what all active memberships cost a year, with a share bar. */
+@Composable
+private fun YearlySpendCard(s: MembershipListState) {
+    // The bar compares like with like, so it only covers the biggest currency.
+    val (currency, total) = s.annualCosts.maxBy { it.value }
+    val paying = s.memberships.filter { it.isActive && it.currency == currency && it.annualCost > 0 }.sortedByDescending { it.annualCost }
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Brand.Violet).padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text("You spend per year", color = Brand.OnVioletMuted, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+        Text(
+            s.annualCosts.entries.sortedByDescending { it.value }.joinToString(" + ") { Money.format(it.value, it.key) },
+            color = Color.White,
+            fontSize = 34.sp,
+            lineHeight = 40.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = (-0.02).em,
+        )
+        if (paying.size > 1) {
+            Row(
+                Modifier.padding(top = 8.dp).fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp))
+                    .background(Color.White.copy(alpha = 0.25f)),
+            ) {
+                paying.forEachIndexed { i, m ->
+                    Box(Modifier.weight((m.annualCost / total).toFloat().coerceAtLeast(0.01f)).fillMaxHeight().background(SpendColors[i % SpendColors.size]))
+                }
+            }
+            Text(
+                paying.take(3).joinToString("   ") { "${it.organization} ${Money.format(it.annualCost, currency)}" },
+                Modifier.padding(top = 4.dp),
+                color = Color(0xFFF1EDFF),
+                fontSize = 13.sp,
+                maxLines = 2,
+            )
+        }
+    }
+}
+
+fun MembershipType.color(): Color = when (this) {
+    MembershipType.GYM -> Brand.Ink
+    MembershipType.SUBSCRIPTION -> Color(0xFF0F6E68)
+    MembershipType.LOYALTY -> Color(0xFF8A5300)
+    MembershipType.CLUB -> Brand.Violet
+    MembershipType.OTHER -> Brand.Muted
+}
+
+private val DayMonth = DateTimeFormatter.ofPattern("d MMM")
+
 @Composable
 private fun MembershipCard(m: Membership, today: LocalDate, onClick: () -> Unit) {
-    Card(
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+    val shape = RoundedCornerShape(20.dp)
+    Row(
+        Modifier.fillMaxWidth().clip(shape).background(Color.White).border(1.dp, Brand.Line, shape)
+            .clickable(onClick = onClick).padding(14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(m.organization, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                Text(m.type.label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            if (m.memberNumber.isNotBlank()) {
-                Text("No. ${m.memberNumber}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            val next = m.nextRenewal(today)
-            val hasStatus = !m.isActive || next != null
-            Row {
+        IconTile(Icons.Default.CreditCard, if (m.isActive) m.type.color() else Brand.Field, Color.White, size = 52.dp)
+        Column(Modifier.weight(1f)) {
+            Text(m.organization, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val fee = m.fee
+            val price = if (fee != null && fee > 0 && m.billingCycle != BillingCycle.NONE) {
+                "${Money.format(fee, m.currency)} ${m.billingCycle.label.lowercase()}"
+            } else null
+            Text(
+                listOfNotNull(m.type.label, price, m.memberNumber.takeIf { it.isNotBlank() }?.let { "No. $it" }).joinToString(" · "),
+                fontSize = 13.sp,
+                color = Brand.Muted,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        val next = m.nextRenewal(today)
+        when {
+            !m.isActive -> StatusChip("Inactive", ChipTone.Neutral)
+            next != null -> {
+                val expiry = Expiry.of(next, today)
+                val days = (expiry as? Expiry.InDays)?.days
                 when {
-                    !m.isActive -> Text("Inactive", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    next != null -> {
-                        val expiry = Expiry.of(next, today)
-                        val days = (expiry as? Expiry.InDays)?.days
-                        Text(
-                            when {
-                                expiry is Expiry.Expired -> "Ended ${next.formatMedium()}"
-                                days == null -> "Renews today"
-                                days == 1L -> "Renews tomorrow"
-                                else -> "Renews in $days days"
-                            },
-                            style = MaterialTheme.typography.labelLarge,
-                            color = expiryColor(expiry),
-                        )
-                    }
+                    expiry is Expiry.Expired -> StatusChip("Ended ${next.format(DayMonth)}", ChipTone.Neutral)
+                    days == null -> StatusChip("Renews today", ChipTone.Urgent)
+                    else -> StatusChip("Renews ${next.format(DayMonth)}", if (days <= 7) ChipTone.Warn else ChipTone.Neutral)
                 }
-                val fee = m.fee
-                if (fee != null && fee > 0 && m.billingCycle != BillingCycle.NONE) {
-                    Text(
-                        "${if (hasStatus) "  ·  " else ""}${Money.format(fee, m.currency)} ${m.billingCycle.label.lowercase()}",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
+            }
+            (m.fee ?: 0.0) == 0.0 -> StatusChip("No fee", ChipTone.Ok)
+        }
+    }
+}
+
+/** The dark membership card with the number ready to scan at the front desk. */
+@Composable
+private fun MemberCardPreview(organization: String, type: MembershipType, memberNumber: String, isActive: Boolean) {
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(if (isActive) Brand.Ink else Brand.Muted).padding(22.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Column {
+            Text(organization.ifBlank { "New membership" }, color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text("${type.label} · ${if (isActive) "Active" else "Inactive"}", color = Color(0xFFC9C3DD), fontSize = 14.sp)
+        }
+        if (memberNumber.isNotBlank()) {
+            Column(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color.White).padding(top = 4.dp, bottom = 14.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                BarcodeImage(memberNumber, BarcodeFormat.CODE_128)
+                Text(memberNumber, color = Brand.Ink, fontFamily = CodeFamily, fontWeight = FontWeight.Bold, fontSize = 16.sp, letterSpacing = 0.1.em)
             }
         }
     }
@@ -344,8 +416,11 @@ fun MembershipEditScreen(
                 navigationIcon = { IconButton(onClick = onDone) { Icon(Icons.Default.Close, "Discard") } },
                 actions = {
                     if (!viewModel.isNew) IconButton(onClick = { confirmDelete = true }) { Icon(Icons.Default.Delete, "Delete") }
-                    TextButton(onClick = { viewModel.save(onDone) }) { Text("Save") }
+                    Button(onClick = { viewModel.save(onDone) }, modifier = Modifier.padding(end = 8.dp)) {
+                        Text("Save", fontWeight = FontWeight.SemiBold)
+                    }
                 },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = Brand.Ground, scrolledContainerColor = Brand.Ground),
             )
         },
         snackbarHost = { SnackbarHost(snackbar) },
@@ -354,6 +429,7 @@ fun MembershipEditScreen(
             Modifier.fillMaxSize().padding(padding).imePadding().verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            if (!viewModel.isNew) MemberCardPreview(form.organization, form.type, form.memberNumber.trim(), form.isActive)
             OutlinedTextField(
                 value = form.organization,
                 onValueChange = { v -> viewModel.edit { it.copy(organization = v, organizationError = null) } },

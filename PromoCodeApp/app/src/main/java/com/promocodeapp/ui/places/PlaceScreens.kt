@@ -4,6 +4,18 @@ import android.Manifest
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material3.Button
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.sp
+import com.promocodeapp.ui.components.IconTile
+import com.promocodeapp.ui.components.ScreenHeader
+import com.promocodeapp.ui.components.SunFab
+import com.promocodeapp.ui.components.rowDivider
+import com.promocodeapp.ui.theme.Brand
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -30,11 +42,9 @@ import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -113,7 +123,6 @@ class PlaceListViewModel @Inject constructor(
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PlaceListScreen(
     onOpenPlace: (String) -> Unit,
@@ -121,35 +130,61 @@ fun PlaceListScreen(
     viewModel: PlaceListViewModel = hiltViewModel(),
 ) {
     val rows by viewModel.rows.collectAsStateWithLifecycle()
-    Scaffold(
-        topBar = { TopAppBar(title = { Text("Places") }) },
-        floatingActionButton = {
-            ExtendedFloatingActionButton(onClick = onAddPlace, icon = { Icon(Icons.Default.Add, null) }, text = { Text("Add place") })
-        },
-    ) { padding ->
+    Scaffold(floatingActionButton = { SunFab("Add place", onAddPlace) }) { padding ->
         val list = rows ?: return@Scaffold
-        if (list.isEmpty()) {
-            EmptyState(
-                Icons.Default.Place, "No places yet",
-                "Save the stores you visit, then attach coupons to them to be reminded when you're nearby.",
-                Modifier.padding(padding),
-            )
-        } else {
-            LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(bottom = 96.dp)) {
-                items(list, key = { it.place.id }) { row ->
-                    ListItem(
-                        headlineContent = { Text(row.place.name) },
-                        supportingContent = {
-                            val watching = listOfNotNull(
-                                row.activeCoupons.takeIf { it > 0 }?.let { if (it == 1) "1 coupon" else "$it coupons" },
-                                row.memberships.takeIf { it > 0 }?.let { if (it == 1) "1 membership" else "$it memberships" },
-                            ).joinToString(" · ").ifEmpty { "Nothing attached, so no alerts" }
-                            Text(listOfNotNull(row.place.address, watching).joinToString("\n"))
-                        },
-                        leadingContent = { Icon(Icons.Default.Place, null) },
-                        trailingContent = { Text("${row.place.radiusMeters} m") },
-                        modifier = Modifier.clickable { onOpenPlace(row.place.id) },
-                    )
+        Column(Modifier.fillMaxSize().padding(padding)) {
+            val watched = list.count { it.activeCoupons > 0 || it.memberships > 0 }
+            ScreenHeader("Places", if (list.isEmpty()) null else "$watched of ${list.size} watched for alerts")
+            if (list.isEmpty()) {
+                EmptyState(
+                    Icons.Default.Place, "No places yet",
+                    "Save the stores you visit, then attach coupons to them to be reminded when you're nearby.",
+                )
+            } else {
+                LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 96.dp)) {
+                    itemsIndexed(list, key = { _, row -> row.place.id }) { i, row ->
+                        PlaceRowItem(row, first = i == 0, last = i == list.lastIndex, onClick = { onOpenPlace(row.place.id) })
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** One place in the white list block; the block's corners round only at its ends. */
+@Composable
+private fun PlaceRowItem(row: PlaceRow, first: Boolean, last: Boolean, onClick: () -> Unit) {
+    val corner = 20.dp
+    val shape = RoundedCornerShape(
+        topStart = if (first) corner else 0.dp, topEnd = if (first) corner else 0.dp,
+        bottomStart = if (last) corner else 0.dp, bottomEnd = if (last) corner else 0.dp,
+    )
+    val watching = listOfNotNull(
+        row.activeCoupons.takeIf { it > 0 }?.let { if (it == 1) "1 coupon" else "$it coupons" },
+        row.memberships.takeIf { it > 0 }?.let { if (it == 1) "1 membership" else "$it memberships" },
+    ).joinToString(" · ")
+    val on = watching.isNotEmpty()
+    Row(
+        Modifier.fillMaxWidth().clip(shape).background(Color.White).clickable(onClick = onClick).padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(
+            Modifier.fillMaxWidth().rowDivider(!last).padding(vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            IconTile(Icons.Default.Place, if (on) Brand.VioletSoft else Color(0xFFF0EEF6), if (on) Brand.VioletDeep else Brand.Muted)
+            Column(Modifier.weight(1f)) {
+                Text(row.place.name, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    listOfNotNull("${row.place.radiusMeters} m", watching.ifEmpty { "Nothing attached, so no alerts" }).joinToString(" · "),
+                    fontSize = 13.sp,
+                    color = Brand.Muted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                row.place.address?.let {
+                    Text(it, fontSize = 13.sp, color = Brand.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
@@ -290,8 +325,11 @@ fun PlaceEditScreen(
                 navigationIcon = { IconButton(onClick = onCancel) { Icon(Icons.Default.Close, "Discard") } },
                 actions = {
                     if (!viewModel.isNew) IconButton(onClick = { confirmDelete = true }) { Icon(Icons.Default.Delete, "Delete") }
-                    TextButton(onClick = { viewModel.save(onSaved) }) { Text("Save") }
+                    Button(onClick = { viewModel.save(onSaved) }, modifier = Modifier.padding(end = 8.dp)) {
+                        Text("Save", fontWeight = FontWeight.SemiBold)
+                    }
                 },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = Brand.Ground, scrolledContainerColor = Brand.Ground),
             )
         },
     ) { padding ->
@@ -333,9 +371,10 @@ fun PlaceEditScreen(
                         locationPermission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
                     },
                     enabled = !form.busy,
+                    modifier = Modifier.weight(1f).height(52.dp),
                 ) {
-                    Icon(Icons.Default.MyLocation, null, Modifier.size(18.dp))
-                    Text("Use my current location", Modifier.padding(start = 8.dp))
+                    Icon(Icons.Default.MyLocation, null, Modifier.size(20.dp))
+                    Text("Use my current location", Modifier.padding(start = 8.dp), fontWeight = FontWeight.SemiBold)
                 }
                 if (form.busy) CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
             }
@@ -353,7 +392,10 @@ fun PlaceEditScreen(
                 PlaceMap(position, form.radiusMeters, viewModel::setPosition)
             }
 
-            Text("Alert radius: ${form.radiusMeters} m", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
+            Row(Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                Text("Alert radius", Modifier.weight(1f), fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                Text("${form.radiusMeters} m", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Brand.VioletDeep)
+            }
             Slider(
                 value = form.radiusMeters.toFloat(),
                 onValueChange = { viewModel.setRadius((it / 50).roundToInt() * 50) },
@@ -390,14 +432,14 @@ private fun PlaceMap(position: LatLng?, radiusMeters: Int, onPick: (LatLng) -> U
         if (target != null) camera.position = CameraPosition.fromLatLngZoom(target, maxOf(camera.position.zoom, 15f))
     }
     GoogleMap(
-        modifier = Modifier.fillMaxWidth().height(260.dp).clip(RoundedCornerShape(12.dp)),
+        modifier = Modifier.fillMaxWidth().height(300.dp).clip(RoundedCornerShape(24.dp)),
         cameraPositionState = camera,
         uiSettings = MapUiSettings(zoomControlsEnabled = true, mapToolbarEnabled = false),
         onMapClick = { onPick(LatLng(it.latitude, it.longitude)) },
     ) {
         if (target != null) {
             Marker(state = rememberUpdatedMarkerState(position = target))
-            Circle(center = target, radius = radiusMeters.toDouble(), strokeWidth = 2f, strokeColor = Color(0xFF6750A4), fillColor = Color(0x336750A4))
+            Circle(center = target, radius = radiusMeters.toDouble(), strokeWidth = 2f, strokeColor = Brand.Violet, fillColor = Brand.Violet.copy(alpha = 0.14f))
         }
     }
 }

@@ -5,13 +5,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CardMembership
-import androidx.compose.material.icons.filled.LocalOffer
+import androidx.compose.material.icons.filled.ConfirmationNumber
+import androidx.compose.material.icons.filled.CreditCard
 import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -20,6 +21,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
@@ -46,6 +52,7 @@ import com.promocodeapp.ui.places.PlaceEditScreen
 import com.promocodeapp.ui.places.PlaceListScreen
 import com.promocodeapp.ui.settings.AccountScreen
 import com.promocodeapp.ui.settings.SettingsScreen
+import com.promocodeapp.ui.theme.Brand
 
 object Routes {
     const val COUPONS = "coupons?placeId={placeId}&filter={filter}"
@@ -73,9 +80,9 @@ private const val NEW_PLACE_KEY = "new_place_id"
 private data class Tab(val route: String, val label: String, val icon: ImageVector)
 
 private val tabs = listOf(
-    Tab(Routes.COUPONS, "Coupons", Icons.Default.LocalOffer),
-    Tab(Routes.MEMBERSHIPS, "Memberships", Icons.Default.CardMembership),
+    Tab(Routes.COUPONS, "Coupons", Icons.Default.ConfirmationNumber),
     Tab(Routes.PLACES, "Places", Icons.Default.Place),
+    Tab(Routes.MEMBERSHIPS, "Memberships", Icons.Default.CreditCard),
     Tab(Routes.SETTINGS, "Settings", Icons.Default.Settings),
 )
 
@@ -105,13 +112,25 @@ fun PromoCodeNavHost(navController: NavHostController = rememberNavController())
     Scaffold(
         bottomBar = {
             if (tabs.any { it.route == currentRoute }) {
-                NavigationBar {
+                NavigationBar(
+                    containerColor = Color.White,
+                    tonalElevation = 0.dp,
+                    modifier = Modifier.drawBehind { drawLine(Brand.Line, Offset.Zero, Offset(size.width, 0f), strokeWidth = 1.dp.toPx()) },
+                ) {
                     tabs.forEach { tab ->
+                        val selected = currentRoute == tab.route
                         NavigationBarItem(
-                            selected = currentRoute == tab.route,
+                            selected = selected,
                             onClick = { switchTab(tab.route) },
                             icon = { Icon(tab.icon, null) },
-                            label = { Text(tab.label) },
+                            label = { Text(tab.label, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium) },
+                            colors = NavigationBarItemDefaults.colors(
+                                selectedIconColor = Brand.VioletDeep,
+                                selectedTextColor = Brand.Ink,
+                                indicatorColor = Brand.VioletSoft,
+                                unselectedIconColor = Color(0xFF3F3A52),
+                                unselectedTextColor = Color(0xFF3F3A52),
+                            ),
                         )
                     }
                 }

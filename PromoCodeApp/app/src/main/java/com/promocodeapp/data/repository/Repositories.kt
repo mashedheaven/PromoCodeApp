@@ -9,6 +9,7 @@ import com.promocodeapp.core.util.today
 import com.promocodeapp.data.local.AppDatabase
 import com.promocodeapp.data.local.toEntity
 import com.promocodeapp.data.local.toModel
+import com.promocodeapp.location.ProximityAlerter
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import java.time.Clock
@@ -82,6 +83,10 @@ class PlaceRepository @Inject constructor(
     fun observeAll(): Flow<List<Place>> = dao.observeAll().map { list -> list.map { it.toModel() } }
 
     fun observe(id: String): Flow<Place?> = dao.observe(id).map { it?.toModel() }
+
+    /** Ids of the places the last geofence events say you're at right now. */
+    fun observeInsideIds(): Flow<Set<String>> =
+        db.placeAlertStateDao().observeInside(clock.millis() - ProximityAlerter.INSIDE_STALE_MS).map { it.toSet() }
 
     suspend fun get(id: String): Place? = dao.get(id)?.takeIf { it.deletedAt == null }?.toModel()
 

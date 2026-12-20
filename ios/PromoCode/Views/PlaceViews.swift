@@ -11,24 +11,56 @@ struct PlaceListView: View {
         let today = model.today
         let active = model.coupons.filter { $0.isRedeemable(today) }
         let memberships = model.memberships.filter(\.isActive)
+        let inside = model.insidePlaceIds
         NavigationStack {
-            List(model.places) { place in
-                Button { editing = PlaceTarget(id: place.id) } label: {
-                    HStack(alignment: .top) {
-                        Image(systemName: "mappin.circle.fill").foregroundStyle(Color.accentColor).font(.title2)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(place.name).foregroundStyle(.primary)
-                            if let address = place.address { Text(address).font(.caption).foregroundStyle(.secondary).lineLimit(2) }
-                            Text(summary(coupons: active.filter { $0.placeIds.contains(place.id) }.count,
-                                         memberships: memberships.filter { $0.placeIds.contains(place.id) }.count))
-                                .font(.caption).foregroundStyle(.secondary)
+            List {
+                if !model.places.isEmpty {
+                    let watched = model.places.filter { place in
+                        active.contains { $0.placeIds.contains(place.id) } || memberships.contains { $0.placeIds.contains(place.id) }
+                    }
+                    Text("\(watched.count) of \(model.places.count) watched for alerts")
+                        .font(.subheadline)
+                        .foregroundStyle(Brand.muted)
+                        .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 4, trailing: 20))
+                        .listRowSeparator(.hidden)
+                        .listRowBackground(Color.clear)
+                    PlacesMap(places: model.places, watched: Set(watched.map(\.id)))
+                        .frame(height: 260)
+                        .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
+                        .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 10, trailing: 16))
+                        .listRowSeparator(.hidden)
+                        .listRowBackground(Color.clear)
+                }
+                Section {
+                    ForEach(model.places) { place in
+                        let coupons = active.filter { $0.placeIds.contains(place.id) }.count
+                        let members = memberships.filter { $0.placeIds.contains(place.id) }.count
+                        let on = coupons + members > 0
+                        Button { editing = PlaceTarget(id: place.id) } label: {
+                            HStack(spacing: 12) {
+                                IconTile(systemImage: "mappin",
+                                         background: on ? Brand.violetSoft : Color(hex: 0xF0EEF6),
+                                         tint: on ? Brand.violetDeep : Brand.muted, size: 38)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(place.name).font(.body.weight(.semibold)).foregroundStyle(Brand.ink)
+                                    Text("\(place.radiusMeters) m · \(summary(coupons: coupons, memberships: members))")
+                                        .font(.footnote).foregroundStyle(Brand.muted).lineLimit(1)
+                                    if let address = place.address {
+                                        Text(address).font(.footnote).foregroundStyle(Brand.muted).lineLimit(1)
+                                    }
+                                }
+                                Spacer()
+                                if inside.contains(place.id) { StatusChip("You're here", .ok) }
+                            }
                         }
-                        Spacer()
-                        Text("\(place.radiusMeters) m").font(.caption).foregroundStyle(.secondary)
+                        .tint(.primary)
+                        .listRowBackground(Color.white)
                     }
                 }
-                .tint(.primary)
             }
+            .listStyle(.insetGrouped)
+            .scrollContentBackground(.hidden)
+            .background(Brand.ground)
             .readableContentWidth()
             .overlay {
                 if model.places.isEmpty {
@@ -40,6 +72,8 @@ struct PlaceListView: View {
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
                     Button { editing = PlaceTarget(id: nil) } label: { Label("Add place", systemImage: "plus") }
+                        .buttonStyle(.borderedProminent)
+                        .buttonBorderShape(.circle)
                 }
             }
             .sheet(item: $editing) { target in PlaceEditView(placeId: target.id, suggestedName: "") { _ in } }
@@ -51,6 +85,27 @@ struct PlaceListView: View {
         if coupons > 0 { parts.append(coupons == 1 ? "1 coupon" : "\(coupons) coupons") }
         if memberships > 0 { parts.append(memberships == 1 ? "1 membership" : "\(memberships) memberships") }
         return parts.isEmpty ? "Nothing attached, so no alerts" : parts.joined(separator: " · ")
+    }
+}
+
+/// A still map of every saved place with its alert circle; violet when it's watched.
+private struct PlacesMap: View {
+    let places: [Place]
+    let watched: Set<String>
+
+    var body: some View {
+        Map(initialPosition: .automatic, interactionModes: []) {
+            ForEach(places) { place in
+                let center = CLLocationCoordinate2D(latitude: place.latitude, longitude: place.longitude)
+                let tint = watched.contains(place.id) ? Brand.violet : Brand.muted
+                MapCircle(center: center, radius: CLLocationDistance(place.radiusMeters))
+                    .foregroundStyle(tint.opacity(0.14))
+                    .stroke(tint.opacity(0.5), lineWidth: 1.5)
+                Marker(place.name, systemImage: "mappin", coordinate: center).tint(tint)
+            }
+            UserAnnotation()
+        }
+        .accessibilityLabel("Map of your saved places")
     }
 }
 

@@ -1,69 +1,109 @@
 package com.promocodeapp.ui.theme
 
-import android.os.Build
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
+import androidx.compose.material3.Typography
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.sp
+
+/**
+ * The coupon-ticket palette. Screens use the Material scheme where a slot
+ * fits and these directly for the ticket parts Material has no name for.
+ */
+object Brand {
+    val Ink = Color(0xFF1C1830)
+    val Violet = Color(0xFF5B3FD0)
+    val VioletDeep = Color(0xFF3D25A8)
+    val VioletSoft = Color(0xFFECE8FB)
+    val VioletDash = Color(0xFFCBC2F2)
+    val VioletInk = Color(0xFF4A3F7A)
+    val OnVioletMuted = Color(0xFFE4DDFF)
+    val Ground = Color(0xFFF5F4FA)
+    val Line = Color(0xFFE3E0EE)
+    val Divider = Color(0xFFEEEBF5)
+    val Muted = Color(0xFF625D74)
+    val Field = Color(0xFFB9B3CC)
+    val Sun = Color(0xFFFFC94D)
+    val SunSoft = Color(0xFFFFF3DC)
+    val SunDash = Color(0xFFF0D49A)
+    val SunDeep = Color(0xFF6B4000)
+    val CodeDash = Color(0xFFC4BED8)
+}
+
+/** Promo codes and member numbers read like a printed ticket. */
+val CodeFamily: FontFamily = FontFamily.Monospace
 
 private val LightColors = lightColorScheme(
-    primary = Color(0xFF6750A4),
+    primary = Brand.Violet,
     onPrimary = Color.White,
-    primaryContainer = Color(0xFFEADDFF),
-    onPrimaryContainer = Color(0xFF21005D),
-    secondary = Color(0xFF625B71),
-    secondaryContainer = Color(0xFFE8DEF8),
-    onSecondaryContainer = Color(0xFF1D192B),
-    tertiary = Color(0xFF7D5260),
-    tertiaryContainer = Color(0xFFFFD8E4),
-    onTertiaryContainer = Color(0xFF31111D),
+    primaryContainer = Brand.VioletSoft,
+    onPrimaryContainer = Brand.VioletDeep,
+    inversePrimary = Brand.VioletDash,
+    secondary = Brand.Muted,
+    onSecondary = Color.White,
+    // The navigation bar's selected pill.
+    secondaryContainer = Brand.VioletSoft,
+    onSecondaryContainer = Brand.VioletDeep,
+    tertiary = Brand.SunDeep,
+    onTertiary = Color.White,
+    tertiaryContainer = Brand.Sun,
+    onTertiaryContainer = Brand.Ink,
+    background = Brand.Ground,
+    onBackground = Brand.Ink,
+    surface = Brand.Ground,
+    onSurface = Brand.Ink,
+    surfaceVariant = Color(0xFFF0EEF6),
+    onSurfaceVariant = Brand.Muted,
+    surfaceContainerLowest = Color.White,
+    surfaceContainerLow = Color.White,
+    surfaceContainer = Color.White,
+    surfaceContainerHigh = Color(0xFFF0EEF6),
+    surfaceContainerHighest = Color(0xFFE9E6F2),
+    surfaceTint = Brand.Violet,
+    outline = Brand.Field,
+    outlineVariant = Brand.Line,
+    error = Color(0xFFB3261E),
+    errorContainer = Color(0xFFFDECEA),
+    onErrorContainer = Color(0xFF8C1D18),
+    inverseSurface = Brand.Ink,
+    inverseOnSurface = Color.White,
 )
 
-private val DarkColors = darkColorScheme(
-    primary = Color(0xFFD0BCFF),
-    onPrimary = Color(0xFF381E72),
-    primaryContainer = Color(0xFF4F378B),
-    onPrimaryContainer = Color(0xFFEADDFF),
-    secondary = Color(0xFFCCC2DC),
-    secondaryContainer = Color(0xFF4A4458),
-    onSecondaryContainer = Color(0xFFE8DEF8),
-    tertiary = Color(0xFFEFB8C8),
-    tertiaryContainer = Color(0xFF633B48),
-    onTertiaryContainer = Color(0xFFFFD8E4),
-)
+private val BrandTypography = Typography().run {
+    copy(
+        headlineLarge = headlineLarge.copy(fontWeight = FontWeight.Bold, letterSpacing = (-0.02).em),
+        headlineMedium = headlineMedium.copy(fontWeight = FontWeight.Bold, letterSpacing = (-0.02).em),
+        headlineSmall = headlineSmall.copy(fontWeight = FontWeight.Bold, letterSpacing = (-0.01).em),
+        titleLarge = titleLarge.copy(fontWeight = FontWeight.SemiBold),
+    )
+}
+
+/** The big screen titles ("Coupons", "Places"). */
+val ScreenTitleStyle = TextStyle(fontSize = 30.sp, lineHeight = 36.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.02).em)
 
 /** Status colours that Material's scheme has no slot for. */
 @Immutable
 data class StatusColors(val ok: Color, val warning: Color, val urgent: Color)
 
-private val LightStatus = StatusColors(ok = Color(0xFF2E7D32), warning = Color(0xFFB26A00), urgent = Color(0xFFB3261E))
-private val DarkStatus = StatusColors(ok = Color(0xFF81C784), warning = Color(0xFFFFB74D), urgent = Color(0xFFF2B8B5))
+private val LightStatus = StatusColors(ok = Color(0xFF2E6B31), warning = Color(0xFF8A5300), urgent = Color(0xFFB3261E))
 
 val LocalStatusColors = staticCompositionLocalOf { LightStatus }
 
+/**
+ * Light only for now: the ticket design has no dark variant yet, so the app
+ * keeps its look whatever the system setting is.
+ */
 @Composable
-fun PromoCodeAppTheme(
-    darkTheme: Boolean = isSystemInDarkTheme(),
-    dynamicColor: Boolean = true,
-    content: @Composable () -> Unit,
-) {
-    val colorScheme = when {
-        dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
-            val context = LocalContext.current
-            if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-        }
-        darkTheme -> DarkColors
-        else -> LightColors
-    }
-    CompositionLocalProvider(LocalStatusColors provides if (darkTheme) DarkStatus else LightStatus) {
-        MaterialTheme(colorScheme = colorScheme, content = content)
+fun PromoCodeAppTheme(content: @Composable () -> Unit) {
+    CompositionLocalProvider(LocalStatusColors provides LightStatus) {
+        MaterialTheme(colorScheme = LightColors, typography = BrandTypography, content = content)
     }
 }

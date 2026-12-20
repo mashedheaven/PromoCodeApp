@@ -12,13 +12,27 @@ struct SettingsView: View {
         NavigationStack {
             Form {
                 AlertSetupSection()
-                Section("Notifications") {
+                Section {
                     Toggle(isOn: $model.settings.nearbyAlerts) {
-                        SettingLabel("Nearby alerts", "When you arrive somewhere you have a coupon or membership")
+                        SettingLabel("Alert me at saved places", "When you arrive somewhere you have a coupon or membership",
+                                     icon: "mappin", color: Brand.violet)
                     }
+                    .tint(Self.switchGreen)
+                    Picker(selection: $model.settings.defaultRadiusMeters) {
+                        ForEach([100, 150, 200, 300, 500, 1000], id: \.self) { Text("\($0) m").tag($0) }
+                    } label: {
+                        SettingLabel("Default alert radius", "For new places", icon: "scope", color: Color(hex: 0x0F6E68))
+                    }
+                } header: {
+                    Text("Nearby alerts")
+                } footer: {
+                    Text("Only places with a coupon or membership you can use are watched.")
+                }
+                Section("Reminders") {
                     Toggle(isOn: $model.settings.expiryReminders) {
-                        SettingLabel("Expiry reminders", "Before a coupon runs out")
+                        SettingLabel("Expiring coupons", "Once per coupon", icon: "ticket", color: Color(hex: 0xB3261E))
                     }
+                    .tint(Self.switchGreen)
                     if model.settings.expiryReminders {
                         Picker("Remind me", selection: $model.settings.expiryLeadDays) {
                             ForEach([0, 1, 2, 3, 7], id: \.self) { d in
@@ -27,16 +41,13 @@ struct SettingsView: View {
                         }
                     }
                     Toggle(isOn: $model.settings.membershipReminders) {
-                        SettingLabel("Membership reminders", "Before a membership renews")
+                        SettingLabel("Renewals", "Before a membership renews", icon: "creditcard", color: Color(hex: 0x8A5300))
                     }
-                }
-                Section("Coupons") {
+                    .tint(Self.switchGreen)
                     Toggle(isOn: $model.settings.autoArchiveExpired) {
-                        SettingLabel("Archive expired coupons", "A week after they expire")
+                        SettingLabel("Archive expired", "A week after they expire", icon: "archivebox", color: Brand.muted)
                     }
-                    Picker("Default alert radius", selection: $model.settings.defaultRadiusMeters) {
-                        ForEach([100, 150, 200, 300, 500, 1000], id: \.self) { Text("\($0) m").tag($0) }
-                    }
+                    .tint(Self.switchGreen)
                 }
                 Section("Backup & sync") {
                     if model.syncAvailable {
@@ -44,7 +55,8 @@ struct SettingsView: View {
                             AccountView()
                         } label: {
                             SettingLabel(model.session?.email ?? "Sign in",
-                                         model.session != nil ? "Syncing across your devices" : "Back up your coupons and use them on your other devices, including Android")
+                                         model.session != nil ? "Syncing across your devices" : "Back up your coupons and use them on your other devices, including Android",
+                                         icon: "icloud", color: Brand.violetDeep)
                         }
                     } else {
                         Text("Your data is stored on this iPhone and included in its iCloud or computer backup. Cloud sync isn't set up in this build.")
@@ -52,20 +64,37 @@ struct SettingsView: View {
                     }
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background(Brand.ground)
             .readableContentWidth()
             .navigationTitle("Settings")
         }
     }
+
+    /// iOS switches keep the system green, as in the design.
+    private static let switchGreen = Color(hex: 0x34C759)
 }
 
 private struct SettingLabel: View {
     let title: String
     let subtitle: String
-    init(_ title: String, _ subtitle: String) { self.title = title; self.subtitle = subtitle }
+    var icon: String?
+    var color: Color = Brand.violet
+
+    init(_ title: String, _ subtitle: String, icon: String? = nil, color: Color = Brand.violet) {
+        self.title = title
+        self.subtitle = subtitle
+        self.icon = icon
+        self.color = color
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(title)
-            Text(subtitle).font(.caption).foregroundStyle(.secondary)
+        HStack(spacing: 12) {
+            if let icon { IconTile(systemImage: icon, background: color, tint: .white, size: 30) }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                Text(subtitle).font(.caption).foregroundStyle(.secondary)
+            }
         }
     }
 }
