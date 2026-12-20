@@ -8,17 +8,20 @@ struct RootView: View {
         @Bindable var router = model.router
         TabView(selection: $router.tab) {
             CouponListView()
-                .tabItem { Label("Coupons", systemImage: "tag") }
+                .tabItem { Label("Coupons", systemImage: "ticket") }
                 .tag(AppTab.coupons)
-            MembershipListView()
-                .tabItem { Label("Memberships", systemImage: "person.text.rectangle") }
-                .tag(AppTab.memberships)
             PlaceListView()
                 .tabItem { Label("Places", systemImage: "mappin.and.ellipse") }
                 .tag(AppTab.places)
+            MembershipListView()
+                .tabItem { Label("Memberships", systemImage: "creditcard") }
+                .tag(AppTab.memberships)
             SettingsView()
                 .tabItem { Label("Settings", systemImage: "gearshape") }
                 .tag(AppTab.settings)
         }
+        .tint(Brand.violet)
+        // The ticket design is light only for now.
+        .preferredColorScheme(.light)
     }
 }

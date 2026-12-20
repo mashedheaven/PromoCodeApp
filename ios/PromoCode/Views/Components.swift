@@ -87,11 +87,12 @@ struct Chip: View {
                 if let systemImage { Image(systemName: systemImage) }
                 Text(title)
             }
-            .font(.subheadline.weight(.medium))
-            .padding(.horizontal, 12)
-            .padding(.vertical, 6)
-            .background(selected ? Color.accentColor.opacity(0.2) : Color(.secondarySystemBackground), in: Capsule())
-            .overlay(Capsule().strokeBorder(selected ? Color.accentColor : .clear))
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(selected ? Color.white : Brand.ink)
+            .padding(.horizontal, 14)
+            .frame(height: 36)
+            .background(selected ? Brand.ink : Color.white, in: Capsule())
+            .overlay(Capsule().strokeBorder(selected ? Color.clear : Brand.line))
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? .isSelected : [])

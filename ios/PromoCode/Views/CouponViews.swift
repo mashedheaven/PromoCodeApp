@@ -54,19 +54,47 @@ struct CouponListView: View {
         let rows = query.apply(model.coupons, today: today)
         let placeNames = Dictionary(model.places.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a })
 
+        let inside = model.insidePlaceIds
+        let active = model.coupons.filter { $0.isRedeemable(today) }
+        let nearby = model.places
+            .filter { inside.contains($0.id) && $0.id != router.placeFilter }
+            .map { place in (place, active.filter { $0.placeIds.contains(place.id) }.count) }
+            .filter { $0.1 > 0 }
+            .max { $0.1 < $1.1 }
+
         return List(selection: selection) {
-            Section {
-                filterBar(placeName: router.placeFilter.flatMap { placeNames[$0] })
-                    .listRowInsets(EdgeInsets())
-                    .listRowBackground(Color.clear)
-            }
-            if !alertsReady && !model.places.isEmpty {
-                Section { AlertsBanner { router.tab = .settings } }
-            }
-            ForEach(rows) { coupon in
-                NavigationLink(value: CouponRoute.detail(coupon.id)) {
-                    CouponRowView(coupon: coupon, today: today, placeNames: coupon.placeIds.compactMap { placeNames[$0] })
+            Group {
+                if !model.coupons.isEmpty {
+                    Text(summary(active: active, today: today))
+                        .font(.subheadline)
+                        .foregroundStyle(Brand.muted)
+                        .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 20))
                 }
+                filterBar(placeName: router.placeFilter.flatMap { placeNames[$0] })
+                    .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 0))
+                if let nearby {
+                    NearbyBanner(placeName: nearby.0.name, coupons: nearby.1) { router.placeFilter = nearby.0.id }
+                        .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
+                }
+                if !alertsReady && !model.places.isEmpty {
+                    AlertsBanner { router.tab = .settings }
+                        .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
+                }
+            }
+            .listRowSeparator(.hidden)
+            .listRowBackground(Color.clear)
+
+            ForEach(rows) { coupon in
+                CouponRowView(coupon: coupon, today: today, placeNames: coupon.placeIds.compactMap { placeNames[$0] },
+                              hereNow: coupon.isRedeemable(today) && coupon.placeIds.contains(where: inside.contains)) {
+                    model.library.setFavorite(coupon.id, !coupon.isFavorite)
+                }
+                // A hidden link keeps the ticket free of the list's chevron.
+                .background { NavigationLink(value: CouponRoute.detail(coupon.id)) { EmptyView() }.opacity(0) }
+                .tag(CouponRoute.detail(coupon.id))
+                .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
+                .listRowSeparator(.hidden)
+                .listRowBackground(Color.clear)
                 .swipeActions(edge: .leading) {
                     Button { model.library.setFavorite(coupon.id, !coupon.isFavorite) } label: {
                         Label(coupon.isFavorite ? "Unfavorite" : "Favorite", systemImage: coupon.isFavorite ? "heart.slash" : "heart")
@@ -81,7 +109,10 @@ struct CouponListView: View {
                 }
             }
         }
-        .listStyle(.insetGrouped)
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+        .background(Brand.ground)
+        .contentMargins(.bottom, 24, for: .scrollContent)
         .overlay {
             if rows.isEmpty {
                 if model.coupons.isEmpty {
@@ -109,6 +140,8 @@ struct CouponListView: View {
             }
             ToolbarItem(placement: .primaryAction) {
                 Button { editing = .new } label: { Label("Add coupon", systemImage: "plus") }
+                    .buttonStyle(.borderedProminent)
+                    .buttonBorderShape(.circle)
             }
         }
         .sheet(item: $editing) { target in CouponEditView(target: target) }
@@ -131,6 +164,17 @@ struct CouponListView: View {
         }
     }
 
+    private func summary(active: [Coupon], today: Day) -> String {
+        let soon = active.filter {
+            switch $0.expiry(today) {
+            case .today: return true
+            case .inDays(let d): return d <= 7
+            default: return false
+            }
+        }.count
+        return soon == 0 ? "\(active.count) active" : "\(active.count) active · \(soon) expire this week"
+    }
+
     private func alertsAreReady() async -> Bool {
         let notifications = await model.notifications.status()
         return model.regions.canMonitor && (notifications == .authorized || notifications == .provisional)
@@ -146,12 +190,42 @@ enum CouponEditTarget: Identifiable, Hashable {
 private struct AlertsBanner: View {
     let onSetUp: () -> Void
     var body: some View {
-        HStack {
-            Image(systemName: "bell.badge")
-            Text("Nearby alerts are off").font(.subheadline)
+        HStack(spacing: 12) {
+            Image(systemName: "bell.badge").foregroundStyle(Brand.sunDeep)
+            Text("Nearby alerts are off").font(.subheadline.weight(.medium)).foregroundStyle(Brand.sunDeep)
             Spacer()
-            Button("Turn on", action: onSetUp).font(.subheadline.weight(.semibold))
+            Button("Turn on", action: onSetUp).font(.subheadline.weight(.semibold)).buttonStyle(.borderless).tint(Brand.violetDeep)
         }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .background(Brand.sunSoft, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+    }
+}
+
+/// "You're at Jurong Point": the store you're in, and how many coupons work there.
+private struct NearbyBanner: View {
+    let placeName: String
+    let coupons: Int
+    let onShow: () -> Void
+
+    var body: some View {
+        Button(action: onShow) {
+            HStack(spacing: 12) {
+                IconTile(systemImage: "mappin", background: Brand.sun, tint: Brand.ink, size: 42)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("You're at \(placeName)").font(.subheadline.weight(.semibold)).lineLimit(1)
+                    Text(coupons == 1 ? "1 coupon works here" : "\(coupons) coupons work here")
+                        .font(.footnote).foregroundStyle(Color(hex: 0xEAE4FF))
+                }
+                Spacer()
+                Image(systemName: "chevron.right").font(.subheadline.weight(.bold))
+            }
+            .foregroundStyle(.white)
+            .padding(14)
+            .background(Brand.violet, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        }
+        .buttonStyle(.borderless)
+        .accessibilityHint("Shows only the coupons for this place")
     }
 }
 
@@ -159,43 +233,61 @@ struct CouponRowView: View {
     let coupon: Coupon
     let today: Day
     let placeNames: [String]
+    var hereNow = false
+    var onToggleFavorite: (() -> Void)?
 
     var body: some View {
         let expiry = coupon.expiry(today)
-        VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Text(coupon.merchant).font(.headline).lineLimit(1)
-                if coupon.isFavorite { Image(systemName: "heart.fill").foregroundStyle(.pink).font(.caption) }
-                Spacer()
-                if let category = coupon.category { Text(category).font(.caption).foregroundStyle(.secondary) }
-            }
-            HStack(spacing: 10) {
-                Text(coupon.discount.label())
-                    .font(.caption.weight(.bold))
-                    .padding(.horizontal, 8).padding(.vertical, 3)
-                    .background(Color.accentColor.opacity(0.18), in: RoundedRectangle(cornerRadius: 6))
-                Text(coupon.code).font(.body.monospaced()).lineLimit(1)
-            }
-            HStack(spacing: 6) {
-                if coupon.isUsed {
-                    Text("Used").foregroundStyle(.secondary)
-                } else if coupon.isArchived {
-                    Text("Archived").foregroundStyle(.secondary)
-                } else {
-                    Text(expiry.text).foregroundStyle(expiry.color)
-                }
-                if !placeNames.isEmpty {
-                    HStack(spacing: 2) {
-                        Image(systemName: "mappin")
-                        Text(placeNames.joined(separator: ", ")).lineLimit(1)
+        let retired = coupon.isUsed || coupon.isArchived
+        TicketCard(discount: coupon.discount, dimmed: retired || expiry.isExpired) {
+            HStack(spacing: 8) {
+                Text(coupon.merchant).font(.headline).foregroundStyle(Brand.ink).lineLimit(1)
+                Spacer(minLength: 4)
+                if hereNow { StatusChip("Here now", .ok) }
+                if let onToggleFavorite {
+                    Button(action: onToggleFavorite) {
+                        Image(systemName: coupon.isFavorite ? "heart.fill" : "heart")
+                            .foregroundStyle(coupon.isFavorite ? Brand.violet : Brand.muted)
+                            .frame(width: 32, height: 32)
                     }
-                    .foregroundStyle(.secondary)
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel(coupon.isFavorite ? "Remove from favorites" : "Add to favorites")
+                } else if coupon.isFavorite {
+                    Image(systemName: "heart.fill").foregroundStyle(Brand.violet).font(.caption)
                 }
             }
-            .font(.caption.weight(.medium))
+            if !coupon.code.isEmpty { CodePill(code: coupon.code) }
+            HStack(spacing: 10) {
+                if coupon.isUsed {
+                    StatusChip("Used", .neutral)
+                } else if coupon.isArchived {
+                    StatusChip("Archived", .neutral)
+                } else {
+                    StatusChip(expiry.shortText(coupon.expiresOn), expiry.tone)
+                }
+                if let meta = meta {
+                    Text(meta).font(.footnote).foregroundStyle(Brand.muted).lineLimit(1)
+                }
+            }
         }
-        .padding(.vertical, 2)
         .accessibilityElement(children: .combine)
+        .accessibilityAction(named: coupon.isFavorite ? "Remove from favorites" : "Add to favorites") { onToggleFavorite?() }
+    }
+
+    /// "min. S$60 · 3 places": the two things you check at the till.
+    private var meta: String? {
+        var parts: [String] = []
+        if let min = coupon.minPurchase {
+            let currency: String
+            if case .fixedAmount(_, let cur) = coupon.discount { currency = cur } else { currency = Money.defaultCurrency() }
+            parts.append("min. \(Money.format(min, currency: currency))")
+        }
+        switch placeNames.count {
+        case 0: break
+        case 1: parts.append(placeNames[0])
+        default: parts.append("\(placeNames.count) places")
+        }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 }
 
@@ -221,66 +313,76 @@ struct CouponDetailView: View {
     private func content(_ coupon: Coupon) -> some View {
         let today = model.today
         let expiry = coupon.expiry(today)
+        let inside = model.insidePlaceIds
+        // The store you're standing in goes first.
         let places = model.places.filter { coupon.placeIds.contains($0.id) }
-        return List {
-            Section {
-                Text(coupon.discount.label()).font(.largeTitle.bold()).foregroundStyle(Color.accentColor)
-                if !coupon.code.isEmpty {
-                    HStack {
-                        VStack(alignment: .leading) {
-                            Text("Code").font(.caption).foregroundStyle(.secondary)
-                            Text(coupon.code).font(.title2.monospaced()).textSelection(.enabled)
+            .sorted { inside.contains($0.id) && !inside.contains($1.id) }
+        return ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                ticket(coupon, expiry: expiry)
+
+                if !places.isEmpty {
+                    VStack(alignment: .leading, spacing: 8) {
+                        SectionLabel("Works at")
+                        CardSection {
+                            ForEach(Array(places.enumerated()), id: \.element.id) { index, place in
+                                let here = inside.contains(place.id)
+                                Button { openInMaps(place) } label: {
+                                    HStack(spacing: 12) {
+                                        Image(systemName: "mappin.circle.fill").font(.title3)
+                                            .foregroundStyle(here ? Brand.here : Brand.muted)
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            Text(place.name).font(.body.weight(.medium)).foregroundStyle(Brand.ink)
+                                            Text(here ? "You're here" : (place.address ?? "Open in Maps"))
+                                                .font(.footnote.weight(here ? .semibold : .regular))
+                                                .foregroundStyle(here ? Brand.here : Brand.muted)
+                                                .lineLimit(1)
+                                        }
+                                        Spacer()
+                                    }
+                                    .padding(.horizontal, 16)
+                                    .padding(.vertical, 12)
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                                if index < places.count - 1 { Divider().padding(.leading, 48) }
+                            }
                         }
-                        Spacer()
-                        Button {
-                            UIPasteboard.general.string = coupon.code
-                            copied = true
-                        } label: {
-                            Label(copied ? "Copied" : "Copy", systemImage: copied ? "checkmark" : "doc.on.doc")
-                        }
-                        .buttonStyle(.bordered)
                     }
                 }
-                if let barcode = coupon.barcode, let format = coupon.barcodeFormat {
-                    BarcodeView(content: barcode, format: format)
-                        .listRowInsets(EdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8))
-                }
-            }
-            Section {
-                LabeledContent("Expires") {
-                    Text(coupon.expiresOn.map { "\($0.mediumText) · \(expiry.text)" } ?? "No expiry date").foregroundStyle(expiry.color)
-                }
-                if let min = coupon.minPurchase {
-                    LabeledContent("Minimum purchase", value: Money.format(min, currency: currency(coupon)))
-                }
-                if let category = coupon.category { LabeledContent("Category", value: category) }
-                if coupon.isUsed { LabeledContent("Status", value: "Used") }
-                if coupon.isArchived { LabeledContent("Status", value: "Archived") }
-                if let notes = coupon.notes { Text(notes) }
-            }
-            if !places.isEmpty {
-                Section("Use it at") {
-                    ForEach(places) { place in
-                        Button { openInMaps(place) } label: { Label(place.name, systemImage: "mappin.circle") }
+
+                CardSection {
+                    fact("Expires", coupon.expiresOn.map { "\($0.mediumText) · \(expiry.text)" } ?? "No expiry date", color: expiry.color)
+                    if let min = coupon.minPurchase {
+                        Divider().padding(.leading, 16)
+                        fact("Minimum purchase", Money.format(min, currency: currency(coupon)))
+                    }
+                    if let category = coupon.category {
+                        Divider().padding(.leading, 16)
+                        fact("Category", category)
+                    }
+                    if coupon.isUsed {
+                        Divider().padding(.leading, 16)
+                        fact("Status", "Used")
+                    }
+                    if coupon.isArchived {
+                        Divider().padding(.leading, 16)
+                        fact("Status", "Archived")
+                    }
+                    if let notes = coupon.notes {
+                        Divider().padding(.leading, 16)
+                        Text(notes).padding(16)
                     }
                 }
             }
-            Section {
-                Button(coupon.isUsed ? "Mark as unused" : "Mark as used") { model.library.setUsed(coupon.id, !coupon.isUsed) }
-                Button(coupon.isArchived ? "Unarchive" : "Archive") { model.library.setArchived(coupon.id, !coupon.isArchived) }
-                Button("Delete coupon", role: .destructive) { confirmDelete = true }
-                    .confirmationDialog("Delete coupon?", isPresented: $confirmDelete, titleVisibility: .visible) {
-                        Button("Delete", role: .destructive) {
-                            model.library.deleteCoupon(coupon.id)
-                            // In the split view there's nothing to dismiss; clear the selection instead.
-                            model.router.couponPath.removeAll()
-                            dismiss()
-                        }
-                    } message: {
-                        Text("The \(coupon.merchant) coupon will be removed from all your devices.")
-                    }
-            }
+            .padding(.horizontal, 16)
+            .padding(.top, 8)
+            .padding(.bottom, 24)
+            .frame(maxWidth: 680)
+            .frame(maxWidth: .infinity)
         }
+        .background(Brand.ground)
+        .safeAreaInset(edge: .bottom) { actionBar(coupon) }
         .navigationTitle(coupon.merchant)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -289,10 +391,161 @@ struct CouponDetailView: View {
                     Label(coupon.isFavorite ? "Remove from favorites" : "Add to favorites", systemImage: coupon.isFavorite ? "heart.fill" : "heart")
                 }
                 ShareLink(item: shareText(coupon)) { Label("Share", systemImage: "square.and.arrow.up") }
-                Button("Edit") { editing = .existing(coupon.id) }
+                Menu {
+                    Button(coupon.isArchived ? "Unarchive" : "Archive", systemImage: "archivebox") {
+                        model.library.setArchived(coupon.id, !coupon.isArchived)
+                    }
+                } label: { Label("More", systemImage: "ellipsis") }
             }
         }
         .sheet(item: $editing) { CouponEditView(target: $0) }
+    }
+
+    /// The coupon as the cashier sees it: violet top, tear line, then the code.
+    private func ticket(_ coupon: Coupon, expiry: Expiry) -> some View {
+        let retired = coupon.isUsed || coupon.isArchived
+        return VStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Text(coupon.merchant.uppercased())
+                        .font(.footnote.weight(.bold)).tracking(1).foregroundStyle(Brand.onVioletMuted).lineLimit(1)
+                    Spacer()
+                    if coupon.isUsed {
+                        StatusChip("Used", .neutral)
+                    } else if coupon.isArchived {
+                        StatusChip("Archived", .neutral)
+                    } else {
+                        // The yellow highlight: how long you have left.
+                        Text(expiry.shortText(coupon.expiresOn))
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(expiry.isExpired ? .white : Brand.ink)
+                            .padding(.horizontal, 8).padding(.vertical, 3)
+                            .background(expiry.isExpired ? Color(hex: 0xB3261E) : Brand.sun, in: RoundedRectangle(cornerRadius: 6))
+                    }
+                }
+                Text(coupon.discount.label())
+                    .font(.display(40))
+                    .foregroundStyle(.white)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.6)
+                if let min = coupon.minPurchase {
+                    Text("Min. spend \(Money.format(min, currency: currency(coupon)))")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 12).padding(.vertical, 6)
+                        .glassSurface(in: Capsule(), tint: Color.white.opacity(0.18))
+                        .padding(.top, 4)
+                }
+            }
+            .padding(.horizontal, 22)
+            .padding(.top, 20)
+            .padding(.bottom, 22)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background {
+                ZStack(alignment: .topTrailing) {
+                    retired ? Brand.muted : Brand.violet
+                    Circle()
+                        .strokeBorder(Brand.sun.opacity(retired ? 0.3 : 0.9), lineWidth: 30)
+                        .frame(width: 180, height: 180)
+                        .offset(x: 70, y: -40)
+                        .accessibilityHidden(true)
+                }
+                .clipped()
+            }
+
+            Perforation(background: Brand.ground)
+                .background(Color.white)
+
+            VStack(spacing: 12) {
+                if let barcode = coupon.barcode, let format = coupon.barcodeFormat {
+                    BarcodeView(content: barcode, format: format)
+                }
+                if !coupon.code.isEmpty {
+                    Text(coupon.code)
+                        .font(.code(22))
+                        .tracking(2.6)
+                        .foregroundStyle(Brand.ink)
+                        .textSelection(.enabled)
+                    Button {
+                        UIPasteboard.general.string = coupon.code
+                        copied = true
+                    } label: {
+                        Label(copied ? "Copied" : "Copy code", systemImage: copied ? "checkmark" : "doc.on.doc")
+                            .font(.body.weight(.semibold))
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 50)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .buttonBorderShape(.capsule)
+                    .tint(Brand.violet)
+                } else {
+                    Text("No code needed. Show this at the till.")
+                        .font(.subheadline).foregroundStyle(Brand.muted).multilineTextAlignment(.center)
+                }
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 4)
+            .padding(.bottom, 20)
+            .frame(maxWidth: .infinity)
+            .background(Color.white)
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
+        .shadow(color: Brand.ink.opacity(0.12), radius: 18, y: 10)
+    }
+
+    private func fact(_ label: String, _ value: String, color: Color = Brand.ink) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            Text(label).foregroundStyle(Brand.muted)
+            Spacer()
+            Text(value).fontWeight(.semibold).foregroundStyle(color).multilineTextAlignment(.trailing)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 13)
+    }
+
+    /// Floating glass bar with the three things you do at the till.
+    private func actionBar(_ coupon: Coupon) -> some View {
+        HStack(spacing: 10) {
+            Button { model.library.setUsed(coupon.id, !coupon.isUsed) } label: {
+                Label(coupon.isUsed ? "Mark as unused" : "Mark as used", systemImage: coupon.isUsed ? "arrow.uturn.backward" : "checkmark")
+                    .font(.body.weight(.semibold))
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 52)
+                    .foregroundStyle(Color(hex: 0x1F5E24))
+                    .background(Color(hex: 0x2E7D32).opacity(0.12), in: Capsule())
+            }
+            Button { editing = .existing(coupon.id) } label: {
+                Image(systemName: "pencil")
+                    .font(.body.weight(.semibold))
+                    .frame(width: 52, height: 52)
+                    .foregroundStyle(Brand.ink)
+                    .background(Brand.ink.opacity(0.06), in: Circle())
+            }
+            .accessibilityLabel("Edit coupon")
+            Button { confirmDelete = true } label: {
+                Image(systemName: "trash")
+                    .font(.body.weight(.semibold))
+                    .frame(width: 52, height: 52)
+                    .foregroundStyle(Color(hex: 0xB3261E))
+                    .background(Color(hex: 0xB3261E).opacity(0.1), in: Circle())
+            }
+            .accessibilityLabel("Delete coupon")
+            .confirmationDialog("Delete coupon?", isPresented: $confirmDelete, titleVisibility: .visible) {
+                Button("Delete", role: .destructive) {
+                    model.library.deleteCoupon(coupon.id)
+                    // In the split view there's nothing to dismiss; clear the selection instead.
+                    model.router.couponPath.removeAll()
+                    dismiss()
+                }
+            } message: {
+                Text("The \(coupon.merchant) coupon will be removed from all your devices.")
+            }
+        }
+        .buttonStyle(.plain)
+        .padding(6)
+        .glassSurface(in: Capsule())
+        .padding(.horizontal, 16)
+        .padding(.bottom, 8)
     }
 
     private func currency(_ c: Coupon) -> String {
@@ -320,6 +573,20 @@ enum DiscountKind: String, CaseIterable, Identifiable {
     case percent = "Percent off", amount = "Amount off", bogo = "Buy one, get one", freeShipping = "Free shipping"
     var id: String { rawValue }
     var needsValue: Bool { self == .percent || self == .amount }
+
+    /// Segment label: "%", "S$", "1+1", "Free ship".
+    var short: String {
+        switch self {
+        case .percent: return "%"
+        case .amount:
+            let f = NumberFormatter()
+            f.numberStyle = .currency
+            f.currencyCode = Money.defaultCurrency()
+            return f.currencySymbol ?? "$"
+        case .bogo: return "1+1"
+        case .freeShipping: return "Free ship"
+        }
+    }
 }
 
 let couponCategories = ["Groceries", "Restaurants", "Fashion", "Electronics", "Home", "Beauty", "Travel", "Entertainment", "Other"]
@@ -360,22 +627,38 @@ struct CouponEditView: View {
         NavigationStack {
             Form {
                 Section {
+                    let scannedNow = barcode != nil && barcode?.value == code.trimmingCharacters(in: .whitespaces)
+                    Button { scanning = true } label: {
+                        HStack(spacing: 14) {
+                            IconTile(systemImage: scannedNow ? "checkmark" : "barcode.viewfinder", size: 44)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(scannedNow ? "Barcode scanned" : "Scan barcode or QR code")
+                                    .font(.body.weight(.semibold)).foregroundStyle(Brand.ink)
+                                Text(scannedNow ? "The till can scan it from your phone" : "Point your camera at the coupon")
+                                    .font(.footnote).foregroundStyle(Brand.muted)
+                            }
+                            Spacer()
+                            Image(systemName: "chevron.right").font(.footnote.weight(.bold)).foregroundStyle(Brand.muted)
+                        }
+                    }
+                }
+                Section {
                     TextField("Store", text: $merchant).textInputAutocapitalization(.words)
                     if showErrors, let e = merchantError { ErrorText(e) }
                     HStack {
                         TextField("Promo code", text: $code)
                             .textInputAutocapitalization(.characters)
                             .autocorrectionDisabled()
-                            .font(.body.monospaced())
+                            .font(.code(17))
                         Button { scanning = true } label: { Image(systemName: "barcode.viewfinder") }
                             .accessibilityLabel("Scan barcode")
                     }
-                    if barcode != nil && barcode?.value == code.trimmingCharacters(in: .whitespaces) {
-                        Text("Scanned barcode saved").font(.caption).foregroundStyle(.secondary)
-                    }
                 }
                 Section("Discount") {
-                    Picker("Type", selection: $kind) { ForEach(DiscountKind.allCases) { Text($0.rawValue).tag($0) } }
+                    Picker("Type", selection: $kind) {
+                        ForEach(DiscountKind.allCases) { Text($0.short).tag($0).accessibilityLabel($0.rawValue) }
+                    }
+                    .pickerStyle(.segmented)
                     if kind.needsValue {
                         HStack {
                             TextField(kind == .percent ? "Percent" : "Amount", text: $value).keyboardType(.decimalPad)

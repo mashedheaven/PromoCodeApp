@@ -29,6 +29,8 @@ final class AppModel {
     private(set) var syncError: String?
     private(set) var isSyncing = false
     private(set) var permissionsRevision = 0
+    /// Bumped on region enter and exit so "You're here" updates.
+    private(set) var presenceRevision = 0
 
     private var storedSettings: Settings
     var settings: Settings {
@@ -74,6 +76,13 @@ final class AppModel {
     var places: [Place] { _ = revision; return library.places }
     var memberships: [Membership] { _ = revision; return library.memberships }
     var today: Day { _ = revision; return Day.today() }
+
+    /// Places the last region events say you're at right now.
+    var insidePlaceIds: Set<String> {
+        _ = presenceRevision
+        let now = SystemClock().millis
+        return Set(prefs.alertStates.filter { $0.value.inside && now - $0.value.updatedAt < ProximityPolicy.insideStaleMillis }.keys)
+    }
 
     func coupon(_ id: String) -> Coupon? { _ = revision; return library.coupon(id) }
     func place(_ id: String) -> Place? { _ = revision; return library.place(id) }
@@ -183,12 +192,14 @@ final class AppModel {
         regionLog.info("Arrived at \(placeId, privacy: .public): \(String(describing: decision), privacy: .public), shown=\(shown)")
         states[placeId] = ProximityPolicy.stateAfterEnter(states[placeId], decision: decision, shown: shown, now: now)
         prefs.alertStates = states
+        presenceRevision += 1
     }
 
     private func left(_ placeId: String) {
         var states = prefs.alertStates
         states[placeId] = ProximityPolicy.stateAfterExit(states[placeId], now: SystemClock().millis)
         prefs.alertStates = states
+        presenceRevision += 1
         notifications.removeNearby(placeId: placeId)
     }
 
